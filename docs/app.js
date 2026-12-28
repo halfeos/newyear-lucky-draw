@@ -110,9 +110,11 @@ async function load(mode){
  if(id!==sequence||busy)return
  state=data;personal=mode;picked=null;render()
 }
-function activate(){
- show('<h2>ตั้งรหัสผ่านครั้งแรก</h2><p>สำหรับอีเมลที่ผู้จัดงานกำหนดไว้เท่านั้น ผู้เข้าร่วมใช้รหัสประจำตัวได้เลย</p><form><label>อีเมลผู้จัดงาน<input type="email" required autocomplete="username" id="email"></label><label>รหัสผ่านใหม่ อย่างน้อย 12 ตัวอักษร<input type="password" minlength="12" autocomplete="new-password" required id="pw"></label><label>ยืนยันรหัสผ่าน<input type="password" autocomplete="new-password" required id="again"></label><button class="primary wide">ส่งอีเมลยืนยัน</button></form><button id="backLogin" class="wide">กลับไปเข้าสู่ระบบ</button>')
- $('#backLogin').onclick=()=>login(true)
+function activate(address){
+ if(typeof address!=="string")address=""
+ show('<h2>สร้างบัญชีผู้จัดงานครั้งแรก</h2><p>สำหรับอีเมลที่ผู้จัดงานกำหนดไว้เท่านั้น ผู้เข้าร่วมใช้รหัสประจำตัวได้เลย</p><form><label>อีเมลผู้จัดงาน<input type="email" required autocomplete="username" id="email"></label><label>รหัสผ่านใหม่ อย่างน้อย 12 ตัวอักษร<input type="password" minlength="12" autocomplete="new-password" required id="pw"></label><label>ยืนยันรหัสผ่าน<input type="password" autocomplete="new-password" required id="again"></label><button class="primary wide">ส่งอีเมลยืนยัน</button></form><button id="backLogin" class="wide">กลับไปเข้าสู่ระบบ</button>')
+ $('#email').value=address
+ $('#backLogin').onclick=()=>{const email=$('#email').value;login(true);$('#email').value=email}
  const form=$('form')
  form.onsubmit=async e=>{
   e.preventDefault()
@@ -131,9 +133,9 @@ function activate(){
  }
 }
 function login(settings){
- show('<h2>เข้าสู่ระบบผู้จัดงาน</h2><form><label>อีเมล<input type="email" required id="email"></label><label>รหัสผ่าน<input type="password" required id="pw"></label><button class="primary wide">เข้าสู่ระบบ</button></form><button class="wide" id="firstTime">ตั้งรหัสผ่านครั้งแรก</button>')
- $('#firstTime').onclick=activate
- $('form').onsubmit=async e=>{e.preventDefault();try{token=(await api('login',{email:$('#email').value.trim(),password:$('#pw').value})).access_token;await load(false);modal.close();if(settings)manage()}catch(e){token='';notify(e.message)}}
+ show('<h2>เข้าสู่ระบบผู้จัดงาน</h2><p>เข้าใช้ครั้งแรก ให้สร้างบัญชีและยืนยันอีเมลก่อน</p><button class="ghost wide" id="firstTime">สร้างบัญชีครั้งแรก</button><hr><form><label>อีเมล<input type="email" required id="email"></label><label>รหัสผ่าน<input type="password" required id="pw"></label><button class="primary wide">เข้าสู่ระบบ</button></form>')
+ $('#firstTime').onclick=()=>activate($('#email').value.trim())
+ $('form').onsubmit=async e=>{e.preventDefault();try{token=(await api('login',{email:$('#email').value.trim(),password:$('#pw').value})).access_token;await load(false);modal.close();if(settings)manage()}catch(e){token='';if(/invalid login credentials/i.test(e.message)){notify('เข้าสู่ระบบไม่ได้ หากยังไม่มีบัญชีให้กด “สร้างบัญชีครั้งแรก” หากยืนยันอีเมลแล้ว ให้ตรวจอีเมลและรหัสผ่านอีกครั้ง');$('#firstTime').focus()}else notify(/email not confirmed/i.test(e.message)?'โปรดกดลิงก์ยืนยันในอีเมลก่อนเข้าสู่ระบบ':e.message)}}
 }
 async function admin(settings=false){
  if(busy)return
@@ -227,4 +229,8 @@ if(!demo&&location.hash.startsWith('#access_token=')){
  login(true)
  notify('กรุณาเข้าสู่ระบบด้วยรหัสผ่านที่ตั้งไว้')
 }
-load(personal).then(()=>{if(!demo&&location.hash==='#activate')activate()}).catch(e=>notify(e.message))
+if(!demo&&location.hash==='#activate'){
+ history.replaceState(null,'',location.pathname+location.search)
+ activate()
+}
+load(personal).catch(e=>notify(e.message))
