@@ -2,6 +2,7 @@
 const $=s=>document.querySelector(s), ic=n=>icons[n], esc=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 document.querySelectorAll('[data-i]').forEach(e=>e.innerHTML=ic(e.dataset.i))
 const {url,key}=CONFIG, demo=!url&&!key, modal=$('dialog'), article=$('article'), panel=$('#panel'),disc=$('canvas'),ctx=disc.getContext('2d')
+let organizer=null
 let personal=!demo, state={}, tab=0, busy=false, muted=false, picked, timer, audio, token='', sequence=0
 const colors=['#ee3862','#ffcc56','#16b9ac','#8260db','#ff7046','#3c88e9']
 function decorate(){
@@ -57,9 +58,10 @@ function local(op,p){
 }
 async function api(op,p={}){
  if(demo)return local(op,p)
- const login=op==='login',admin=['dashboard','host','import','save'].includes(op)
+ const login=op==='login',admin=!['info','find','play','login'].includes(op)
  const res=await fetch(url+(login?'/auth/v1/token?grant_type=password':'/rest/v1/rpc/lucky_draw'),{method:'POST',headers:{apikey:key,'Content-Type':'application/json',...(admin&&token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify(login?p:{op,p}),signal:AbortSignal.timeout(20000)})
  const data=await res.json()
+ if(data.error && res.ok)throw Error(data.error)
  if(!res.ok){if(res.status===401&&admin){token='';throw Error('กรุณาเข้าสู่ระบบอีกครั้งที่เมนูพิธีกร')}throw Error(data.msg||data.message||'เชื่อมต่อไม่ได้')}
  return data
 }
@@ -101,7 +103,7 @@ async function list(){
  rows=(tab?state.rows.filter(r=>r.hosted).sort((a,b)=>new Date(b.hosted)-new Date(a.hosted)):left()).filter(r=>(r.name+' '+r.team).toLowerCase().includes(q))
  }
  l.innerHTML=rows.map(r=>'<'+(personal?'button':'div')+' class="person"><span class="avatar">'+esc(r.name[0])+'</span><div>'+esc(r.name)+'<small>#'+String(r.id).padStart(3,'0')+' · '+esc(r.team||'ผู้เข้าร่วม')+'</small></div>'+(personal?ic('chevron-right'):tab?ic('trophy'):'<span class="dot"></span>')+'</'+(personal?'button':'div')+'>').join('')||'<p>ไม่พบรายชื่อ</p>'
- if(personal)Array.from(l.children).forEach((b,i)=>{if(rows[i])b.onclick=()=>{picked=rows[i];l.innerHTML='<label>รหัสส่วนตัวของ '+esc(picked.name)+' (#'+picked.id+')<input type="password" autocomplete="off" id="pin" placeholder="รหัสจากผู้จัดงาน"></label>';$('#pin').focus();$('#pin').onkeydown=e=>{if(e.key==='Enter')$('#spin').click()};$('#spin').disabled=false}})
+ if(personal)Array.from(l.children).forEach((b,i)=>{if(rows[i])b.onclick=()=>{picked=rows[i];l.innerHTML='<label>รหัสส่วนตัวของ '+esc(picked.name)+' (#'+picked.id+')<input type="password" autocomplete="off" id="pin" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" placeholder="รหัส 4 หลัก"></label>';$('#pin').focus();$('#pin').onkeydown=e=>{if(e.key==='Enter')$('#spin').click()};$('#spin').disabled=false}})
 }
 async function load(mode){
  if(busy)return
@@ -135,13 +137,15 @@ function activate(address){
 function login(settings){
  show('<h2>เข้าสู่ระบบผู้จัดงาน</h2><p>เข้าใช้ครั้งแรก ให้สร้างบัญชีและยืนยันอีเมลก่อน</p><button class="ghost wide" id="firstTime">สร้างบัญชีครั้งแรก</button><hr><form><label>อีเมล<input type="email" required id="email"></label><label>รหัสผ่าน<input type="password" required id="pw"></label><button class="primary wide">เข้าสู่ระบบ</button></form>')
  $('#firstTime').onclick=()=>activate($('#email').value.trim())
- $('form').onsubmit=async e=>{e.preventDefault();try{token=(await api('login',{email:$('#email').value.trim(),password:$('#pw').value})).access_token;await load(false);modal.close();if(settings)manage()}catch(e){token='';if(/invalid login credentials/i.test(e.message)){notify('เข้าสู่ระบบไม่ได้ หากยังไม่มีบัญชีให้กด “สร้างบัญชีครั้งแรก” หากยืนยันอีเมลแล้ว ให้ตรวจอีเมลและรหัสผ่านอีกครั้ง');$('#firstTime').focus()}else notify(/email not confirmed/i.test(e.message)?'โปรดกดลิงก์ยืนยันในอีเมลก่อนเข้าสู่ระบบ':e.message)}}
+ $('form').onsubmit=async e=>{e.preventDefault();try{const session=await api('login',{email:$('#email').value.trim(),password:$('#pw').value});organizer={id:session.user.id,email:session.user.email};token=session.access_token;await load(false);modal.close();if(settings==='roster')roster();else if(settings)manage()}catch(e){token='';if(/invalid login credentials/i.test(e.message)){notify('เข้าสู่ระบบไม่ได้ หากยังไม่มีบัญชีให้กด “สร้างบัญชีครั้งแรก” หากยืนยันอีเมลแล้ว ให้ตรวจอีเมลและรหัสผ่านอีกครั้ง');$('#firstTime').focus()}else notify(/email not confirmed/i.test(e.message)?'โปรดกดลิงก์ยืนยันในอีเมลก่อนเข้าสู่ระบบ':e.message)}}
 }
 async function admin(settings=false){
  if(busy)return
  if(!demo&&!token)return login(settings)
- await load(false);if(settings&&!personal)manage()
+ await load(false);if(!personal&&settings==='roster')roster();else if(settings&&!personal)manage()
 }
+$('#roster').hidden=demo
+bind('#roster',()=>{rosterQuery='';return admin('roster')})
 bind('#host',()=>admin());bind('#settings',()=>admin(true));bind('#self',()=>load(true))
 bind('#duration',()=>personal?notify('ผู้จัดงานตั้งเวลาหมุนได้ในเมนูตั้งค่า'):admin(true))
 bind('#full',()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen())
@@ -150,7 +154,7 @@ $('#sound').onclick=()=>{$('#sound').innerHTML=ic((muted=!muted)?'volume-x':'vol
 function tone(freq,d=.055){if(muted||!audio)return;let o=audio.createOscillator(),g=audio.createGain();o.frequency.value=freq;g.gain.setValueAtTime(.065,audio.currentTime);g.gain.exponentialRampToValueAtTime(.001,audio.currentTime+d);o.connect(g).connect(audio.destination);o.start();o.stop(audio.currentTime+d)}
 $('#spin').onclick=async()=>{
  if(busy)return
- if(personal&&!$('#pin')?.value.trim())return notify('กรุณากรอกรหัสส่วนตัว')
+ if(personal&&!/^[0-9]{4}$/.test($('#pin')?.value))return notify('กรุณากรอกรหัสตัวเลข 4 หลัก')
  if(personal&&innerWidth<851)$('section').scrollIntoView({behavior:'smooth'});busy=true;sequence++;$('header').inert=true;$('aside').inert=true;$('#spin').disabled=true
  try{
  if(window.AudioContext&&!muted){audio??=new AudioContext();audio.resume()}
@@ -183,17 +187,104 @@ async function excel(type){
  sheet.columns.forEach(c=>c.width=30);sheet.getRow(1).eachCell(c=>{c.font={bold:true,color:{argb:'FFFFFFFF'}};c.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FF42267C'}}})
  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([await book.xlsx.writeBuffer()]));a.download=type+'.xlsx';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000)
 }
+let rosterQuery=''
+function roster(){
+ show('<h2>จัดการรายชื่อ</h2><div class="row"><b id="found"></b><button id="addPerson" class="primary">+ เพิ่มรายชื่อ</button></div><label class="search"><i>'+ic('search')+'</i><input type="search" id="filterPeople" placeholder="เลขทะเบียน ชื่อ หรือหน่วยงาน"></label><div id="members"></div><div class="row"><button id="pinFile" class="ghost">'+ic('download')+' รหัส 4 หลัก</button><button class="ghost" id="refreshPeople">'+ic('refresh-cw')+' โหลดใหม่</button></div>')
+ $('#filterPeople').value=rosterQuery
+ $('#addPerson').disabled=state.rows.length>=600
+ $('#addPerson').onclick=()=>personForm()
+ bind('#pinFile',()=>excel('pins'))
+ bind('#refreshPeople',async()=>{await load(false);roster()})
+ const draw=()=>{
+   rosterQuery=$('#filterPeople').value
+   const q=rosterQuery.trim().toLowerCase()
+   const filtered=state.rows.filter(r=>(r.name+' '+r.team+' #'+String(r.id).padStart(3,'0')).toLowerCase().includes(q)||String(r.id)===q)
+   $('#found').textContent=filtered.length+' / '+state.rows.length+' คน'
+   $('#members').innerHTML=filtered.map(r=>{
+    const status=[r.hosted?'พิธีกรสุ่มแล้ว':'',r.played?(r.prize?'รางวัล '+r.prize:'ไม่ได้รางวัล'):''].filter(Boolean).join(' · ')
+    return '<div class="member"><div><small>#'+String(r.id).padStart(3,'0')+' · '+esc(r.team||'ไม่ระบุหน่วยงาน')+'</small><b>'+esc(r.name)+'</b><small class="gold">'+(status||'ยังไม่ถูกสุ่ม')+'</small></div><button class="ghost edit" data-id="'+r.id+'">แก้ไข</button><button class="danger remove" data-id="'+r.id+'" '+(status?'disabled title="มีผลจับฉลากแล้ว"':'')+'>ลบ</button></div>'
+   }).join('')||'<p>ไม่พบรายชื่อ</p>'
+ }
+ $('#members').onclick=e=>{
+   let btn=e.target.closest('button[data-id]')
+   if(!btn||btn.disabled)return
+   const r=state.rows.find(t=>t.id===Number(btn.dataset.id))
+   personForm(r,btn.classList.contains('remove'))
+ }
+ $('#filterPeople').oninput=draw
+ draw()
+}
+function personForm(r,remove=false){
+ const title=remove?'ยืนยันลบรายชื่อ':r?'แก้ไขรายชื่อ':'เพิ่มรายชื่อ'
+ const identity=r?{id:r.id,oldName:r.name,oldTeam:r.team}:{}
+ show('<h2>'+title+'</h2>'+(r?'<p>เลขทะเบียน #'+r.id+'</p>':'')+
+ (remove?'<h3>'+esc(r.name)+'</h3><p>'+esc(r.team)+'</p><p>รหัสของคนนี้จะใช้ไม่ได้อีก เมื่อลบแล้วจะย้อนกลับไม่ได้</p>':
+ '<label>ชื่อ-นามสกุล<input id="newName" required maxlength="100" value="'+esc(r?.name)+'"></label><label>หน่วยงาน (ถ้ามี)<input id="newTeam" maxlength="80" value="'+esc(r?.team)+'"></label><p>'+(r?'เลขทะเบียน รหัส และผลเดิมจะคงอยู่':'ระบบจะออกรหัส 4 หลักให้โดยอัตโนมัติ')+'</p>')+
+ '<div class="row"><button class="ghost" id="cancelEdit">ยกเลิก</button><button class="'+(remove?'danger':'primary')+'" id="savePerson">'+(remove?'ยืนยันลบ':'บันทึก')+'</button></div>')
+ $('#cancelEdit').onclick=roster
+ bind('#savePerson',async()=>{
+   const name=$('#newName')?.value.trim(),team=$('#newTeam')?.value.trim()
+   if(!remove&&!name)throw Error('กรุณาใส่ชื่อ')
+   if(!remove&&state.rows.some(t=>t.id!==r?.id&&t.name===name&&t.team===team)&&!confirm('พบชื่อและหน่วยงานซ้ำ ต้องการบันทึกต่อหรือไม่?'))return
+   await commitAdmin(remove?'remove':r?'edit':'add',{...identity,name,team})
+   if(!r)rosterQuery=String(state.rows.at(-1).id)
+   else if(!remove)rosterQuery=''
+   roster()
+ })
+}
+async function commitAdmin(op,p){
+ const result=await api(op,p)
+ if(!Array.isArray(result.rows))throw Error('ยังบันทึกไม่ได้ โปรดโหลดใหม่')
+ state=result
+ if(op==='reset_results'){tab=0;sessionStorage.removeItem('pending')}
+ render()
+}
+function resetDialog(){
+ const hosted=state.rows.filter(r=>r.hosted).length,played=state.rows.filter(r=>r.played).length
+ show('<h2>รีเซ็ตผลทั้งหมด</h2><p>พิธีกรสุ่มแล้ว '+hosted+' คน · หมุนเองแล้ว '+played+' คน</p><p>จะล้างผลทั้งสองโหมด คืนสิทธิ์และรางวัลทั้งหมด แล้วปิดการหมุนเองจนกว่าจะเปิดใหม่ รายชื่อ รหัส 4 หลัก และการตั้งค่ารางวัลยังอยู่ครบ</p><button class="ghost wide" id="archive">'+ic('download')+' เก็บผลเดิมเป็น Excel</button><hr><label>รหัสผ่านผู้จัดงานที่เข้าสู่ระบบอยู่<input id="resetPassword" type="password" autocomplete="current-password"></label><label class="check"><input type="checkbox" id="agreeReset">ยืนยันล้างผลทั้งสองโหมด ย้อนกลับไม่ได้</label><div class="row"><button class="ghost" id="cancelReset">ยกเลิก</button><button class="danger" id="confirmReset">รีเซ็ตผลทั้งหมด</button></div>')
+ $('#cancelReset').onclick=manage
+ bind('#archive',()=>excel('report'))
+ bind('#confirmReset',async()=>{
+   const field=$('#resetPassword'),password=field.value
+   if(!password||!$('#agreeReset').checked)throw Error('กรอกรหัสผ่านและเลือกช่องยืนยันก่อน')
+   field.value=''
+   const button=$('#confirmReset')
+   button.textContent='กำลังยืนยัน…'
+   const cancel=e=>e.preventDefault()
+   modal.addEventListener('cancel',cancel)
+   $('#close').disabled=$('#cancelReset').disabled=true
+   try{
+     const proof=await api('reset_check',{hosted,played})
+     const session=await api('login',{email:organizer.email,password})
+     if(session.user.id!==organizer.id)throw Error('บัญชีผู้จัดงานไม่ตรงกัน')
+     token=session.access_token
+     await commitAdmin('reset_results',proof)
+     modal.close()
+     notify('รีเซ็ตผลแล้ว • ปิดการหมุนเองไว้ชั่วคราว')
+   }catch(err){
+     if(/invalid login credentials/i.test(err.message))throw Error('รหัสผ่านผู้จัดงานไม่ถูกต้อง ยังไม่ได้ล้างผล')
+     throw err
+   }finally{
+     modal.removeEventListener('cancel',cancel)
+     $('#close').disabled=false
+     if($('#cancelReset'))$('#cancelReset').disabled=false
+     button.textContent='รีเซ็ตผลทั้งหมด'
+   }
+ })
+}
+
 function manage(){
  const locked=state.rows.some(r=>r.played),started=locked||state.rows.some(r=>r.hosted)
  show('<h2>จัดการงานจับฉลาก</h2><p>'+(demo?'โหมดทดลอง • บันทึกเฉพาะเครื่องนี้ รหัส 1234':'ผู้จัดงาน')+' · '+state.rows.length+' / 600 คน</p>'+
  '<div class="row"><button class="ghost" id="template">'+ic('download')+' ไฟล์ตัวอย่าง</button><button class="ghost" id="upload" '+(started||(!demo&&state.opened)?'disabled':'')+'>'+ic('upload')+' นำเข้า Excel</button></div><input type="file" hidden id="file" accept=".xlsx"><div id="preview"></div>'+
- '<p>'+(started?'เริ่มจับฉลากแล้ว ล็อกทะเบียนไว้':!demo&&state.opened?'ปิดการหมุนและบันทึกก่อนนำเข้า':'ไฟล์ .xlsx ชีตแรก คอลัมน์ A ชื่อ-นามสกุล และ B หน่วยงาน (ถ้ามี) แถวแรกเป็นหัวตาราง')+'</p>'+
+ '<p>'+(started?'เปลี่ยนทั้งไฟล์ไม่ได้หลังเริ่มจับฉลาก • แก้รายคนที่ปุ่มรายชื่อ':!demo&&state.opened?'ปิดการหมุนและบันทึกก่อนนำเข้า':'ไฟล์ .xlsx ชีตแรก คอลัมน์ A ชื่อ-นามสกุล และ B หน่วยงาน (ถ้ามี) แถวแรกเป็นหัวตาราง')+'</p>'+
  '<div class="row"><button id="pins" class="ghost">ดาวน์โหลดรหัส</button><button id="report" class="ghost">ส่งออกผล Excel</button></div><hr>'+
  '<label>เวลาหมุนทั้งสองโหมด (1–60 วินาที)<input type="number" id="sec" min="1" max="60" value="'+state.seconds+'"></label>'+
  '<label>จำนวนรางวัล • สร้างหมายเลข 1 ถึง N<div class="row"><input type="number" id="count" min="1" max="600" value="'+state.prizes.length+'"><button class="ghost" id="make">สร้าง</button></div></label>'+
  '<label>หมายเลขรางวัลสำหรับหมุนเอง (คั่นด้วยจุลภาค)<textarea id="nums">'+state.prizes.join(', ')+'</textarea></label>'+
  '<label>ข้อความแซวเมื่อไม่ได้รางวัล (สุ่มทีละบรรทัด)<textarea id="messages">'+esc(state.messages.join('\n'))+'</textarea></label>'+
- '<label class="check"><input id="opened" type="checkbox" '+(state.opened?'checked':'')+'>เปิดให้ผู้ร่วมงานหมุนเอง</label><button class="primary wide" id="save">บันทึกการตั้งค่า</button><button id="logout" class="wide">'+(demo?'เริ่มทดลองใหม่':'ออกจากระบบ')+'</button>')
+ '<label class="check"><input id="opened" type="checkbox" '+(state.opened?'checked':'')+'>เปิดให้ผู้ร่วมงานหมุนเอง</label><button class="primary wide" id="save">บันทึกการตั้งค่า</button>'+(demo?'':'<hr><button class="danger wide" id="resetResults">รีเซ็ตผลทั้งหมด</button>')+'<button id="logout"  class="wide">'+(demo?'เริ่มทดลองใหม่':'ออกจากระบบ')+'</button>')
+ if(!demo)$('#resetResults').onclick=resetDialog
  for(let t of ['pins','report','template'])bind('#'+t,()=>excel(t))
  $('#count').onchange=()=>$('#make').click()
  $('#make').disabled=$('#count').disabled=$('#nums').disabled=locked
@@ -234,3 +325,4 @@ if(!demo&&location.hash==='#activate'){
  activate()
 }
 load(personal).catch(e=>notify(e.message))
+

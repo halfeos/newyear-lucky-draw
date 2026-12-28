@@ -75,3 +75,20 @@ hr{border:0;border-top:1px solid var(--line);margin:18px 0}
 .bar{flex-wrap:wrap;padding:12px 4%;gap:12px}strong{font-size:22px}nav{position:static;transform:none;width:100%;order:3}nav button{flex:1;padding:8px 4px;font-size:14px}.tools{gap:5px}.tools button{padding:7px}#full{display:none}
 main{display:flex;flex-direction:column;gap:22px;padding-top:23px}section,aside{width:min(100%,490px)}.wheel{width:min(43vh,91%)}body.personal aside{order:-1}#stats>div{padding:11px 3px;font-size:13px}#stats b{font-size:26px}.card{padding:16px}#list{height:270px}.spin{font-size:19px}.eyebrow{font-size:10px}dialog{padding:21px}
 }
+
+[hidden]{display:none!important}
+dialog:has(#members){width:min(650px,96vw)}
+#members{max-height:49dvh;overflow:auto;margin:10px 0 16px;scrollbar-width:thin}
+.member{display:flex;gap:8px;align-items:center;padding:11px 4px;border-bottom:1px solid var(--line)}
+.member>div{flex:1;min-width:0}
+.member b,.member small{display:block;overflow-wrap:anywhere}
+.member small{color:var(--dim);font-size:13px}
+.member .gold{color:#ffde88}
+.member button{padding:7px 10px}
+.danger{background:#6b2646;border:1px solid #fa7692;color:#ffdae2}
+.danger:disabled{opacity:.35}
+#filterPeople{height:46px}
+#roster{color:var(--gold)}
+@media(max-width:1050px){#roster span{display:none}}
+@media(max-width:940px) and (min-width:851px){#full{display:none}}
+@media(max-width:410px){.member{gap:4px}.member button{padding:6px;font-size:14px}dialog:has(#members){padding:15px}#members+.row button{font-size:13px}.tools button{padding:6px}strong{font-size:20px}}
