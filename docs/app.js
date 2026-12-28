@@ -110,8 +110,29 @@ async function load(mode){
  if(id!==sequence||busy)return
  state=data;personal=mode;picked=null;render()
 }
+function activate(){
+ show('<h2>ตั้งรหัสผ่านครั้งแรก</h2><p>สำหรับอีเมลที่ผู้จัดงานกำหนดไว้เท่านั้น ผู้เข้าร่วมใช้รหัสประจำตัวได้เลย</p><form><label>อีเมลผู้จัดงาน<input type="email" required autocomplete="username" id="email"></label><label>รหัสผ่านใหม่ อย่างน้อย 12 ตัวอักษร<input type="password" minlength="12" autocomplete="new-password" required id="pw"></label><label>ยืนยันรหัสผ่าน<input type="password" autocomplete="new-password" required id="again"></label><button class="primary wide">ส่งอีเมลยืนยัน</button></form><button id="backLogin" class="wide">กลับไปเข้าสู่ระบบ</button>')
+ $('#backLogin').onclick=()=>login(true)
+ const form=$('form')
+ form.onsubmit=async e=>{
+  e.preventDefault()
+  const email=$('#email').value.trim().toLowerCase(),password=$('#pw').value,send=form.querySelector('button')
+  if(password!==$('#again').value)return notify('รหัสผ่านทั้งสองช่องไม่ตรงกัน')
+  if(new TextEncoder().encode(password).length>72)return notify('รหัสผ่านยาวเกิน 72 ไบต์')
+  send.disabled=true
+  try{
+   const response=await fetch(url+'/auth/v1/signup?redirect_to='+encodeURIComponent(location.origin+location.pathname),{method:'POST',headers:{apikey:key,'Content-Type':'application/json'},body:JSON.stringify({email,password}),signal:AbortSignal.timeout(20000)})
+   const result=await response.json()
+   if(!form.isConnected)return
+   if(!response.ok)throw Error(response.status===429?'ส่งคำขอบ่อยเกินไป กรุณารอสักครู่แล้วลองใหม่':result.msg||result.message||'ส่งอีเมลไม่ได้')
+   show('<h2>ตรวจสอบอีเมล</h2><p>เปิดอีเมลจาก Supabase แล้วกดยืนยันเฉพาะคำขอที่คุณเพิ่งทำ จากนั้นกลับมาที่หน้านี้เพื่อเข้าสู่ระบบ หากมีบัญชีที่ยืนยันแล้ว ให้ใช้รหัสผ่านเดิม</p><button id="continueLogin" class="primary wide">เข้าสู่ระบบ</button>')
+   $('#continueLogin').onclick=()=>{login(true);$('#email').value=email}
+  }catch(err){if(form.isConnected)notify(err.message)}finally{send.disabled=false}
+ }
+}
 function login(settings){
- show('<h2>เข้าสู่ระบบผู้จัดงาน</h2><form><label>อีเมล<input type="email" required id="email"></label><label>รหัสผ่าน<input type="password" required id="pw"></label><button class="primary wide">เข้าสู่ระบบ</button></form>')
+ show('<h2>เข้าสู่ระบบผู้จัดงาน</h2><form><label>อีเมล<input type="email" required id="email"></label><label>รหัสผ่าน<input type="password" required id="pw"></label><button class="primary wide">เข้าสู่ระบบ</button></form><button class="wide" id="firstTime">ตั้งรหัสผ่านครั้งแรก</button>')
+ $('#firstTime').onclick=activate
  $('form').onsubmit=async e=>{e.preventDefault();try{token=(await api('login',{email:$('#email').value.trim(),password:$('#pw').value})).access_token;await load(false);modal.close();if(settings)manage()}catch(e){token='';notify(e.message)}}
 }
 async function admin(settings=false){
@@ -201,4 +222,9 @@ function manage(){
  $('#logout').onclick=()=>{if(demo){if(confirm('ล้างข้อมูลทดลองทั้งหมดในเครื่องนี้?')){localStorage.removeItem('luckyDemo');location.reload()}}else{token='';location.reload()}}
 }
 document.fonts.load('700 49px Thai','ไทย').then(()=>{if(state.prizes&&!busy)wheel(labels())})
-load(personal).catch(e=>notify(e.message))
+if(!demo&&location.hash.startsWith('#access_token=')){
+ history.replaceState(null,'',location.pathname)
+ login(true)
+ notify('กรุณาเข้าสู่ระบบด้วยรหัสผ่านที่ตั้งไว้')
+}
+load(personal).then(()=>{if(!demo&&location.hash==='#activate')activate()}).catch(e=>notify(e.message))
