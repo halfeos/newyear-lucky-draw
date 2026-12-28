@@ -1,0 +1,23 @@
+const pool=new(require('pg').Pool)({host:'127.0.0.1',database:'postgres',max:25}),fs=require('fs'),assert=require('assert')
+async function test(){
+await pool.query("create role anon;create role authenticated;create schema auth; create function auth.uid() returns uuid language sql as $$select '11111111-1111-1111-1111-111111111111'::uuid$$;")
+await pool.query(fs.readFileSync('setup.sql','utf8'))
+async function api(op,p={}){return (await pool.query("select public.lucky_draw($1,$2) v",[op,p])).rows[0].v}
+await assert.rejects(api('dashboard'))
+await pool.query('insert into lucky.admins select auth.uid()')
+let {rows}=await api('import',{rows:Array.from({length:600},(_,i)=>({name:'คน '+i}))})
+assert.equal((await api('find',{q:'คน'})).length,12)
+await api('save',{prizes:Array.from({length:150},(_,i)=>2*i+1),seconds:2,messages:['อุ๊ย'],opened:true})
+await assert.rejects(api('play',{id:1,pin:'bad'}))
+let res=await Promise.all([...rows,...rows.slice(0,20)].map(p=>api('play',p)))
+assert.deepEqual(res.slice(600),res.slice(0,20))
+assert.equal(new Set(res.filter(x=>x.prize).map(x=>x.prize)).size,150)
+assert.equal(res.slice(0,600).filter(x=>x.msg).length,450)
+let requests=rows.map(()=>({request:crypto.randomUUID()}))
+res=await Promise.all(requests.map(p=>api('host',p)))
+assert.equal(new Set(res.map(x=>x.id)).size,600)
+assert.deepEqual(await api('host',requests[0]),res[0])
+await assert.rejects(api('host',{request:crypto.randomUUID()}))
+console.log('passed',await api('info').then(x=>x.leftCount))
+}
+test().catch(console.error).finally(()=>pool.end())

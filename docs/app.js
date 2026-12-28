@@ -1,0 +1,204 @@
+'use strict'
+const $=s=>document.querySelector(s), ic=n=>icons[n], esc=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+document.querySelectorAll('[data-i]').forEach(e=>e.innerHTML=ic(e.dataset.i))
+const {url,key}=CONFIG, demo=!url&&!key, modal=$('dialog'), article=$('article'), panel=$('#panel'),disc=$('canvas'),ctx=disc.getContext('2d')
+let personal=!demo, state={}, tab=0, busy=false, muted=false, picked, timer, audio, token='', sequence=0
+const colors=['#ee3862','#ffcc56','#16b9ac','#8260db','#ff7046','#3c88e9']
+function decorate(){
+ let sky=$('#sky'),seed=17,rand=()=> (seed=seed*16807%2147483647)/2147483647
+ for(let i=0;i<165;i++){
+ let el=document.createElement('div'),s=rand()*4+2
+ el.style.cssText='top:'+rand()*100+'%;left:'+rand()*100+'%;opacity:'+(rand()*.6+.2)+';transform:rotate('+rand()*180+'deg);color:'+colors[i%6]
+ if(i%6===0)el.textContent='✦'
+ else el.style.cssText+=';background:'+(i%4?'#fff':colors[i%6])+';width:'+s+'px;height:'+(i%4?s:13)+'px;border-radius:'+(i%4?'100%':'1px')
+ sky.append(el)
+ }
+ for(let [x,y,c] of [[9,24,'#ffa961'],[48,20,'#ec76cf'],[94,78,'#ac85ff']]){
+ for(let i=0;i<32;i++){let e=document.createElement('div')
+ e.style.cssText='width:2px;left:'+x+'%;top:'+y+'%;height:100px;transform-origin:top;transform:rotate('+11.25*i+'deg);background:linear-gradient(transparent 20%,'+c+'77 '+(i%2?45:72)+'%,transparent '+(i%2?51:79)+'%)'
+ sky.append(e)}
+ }
+}
+decorate()
+function wheel(labels=[],target=0){
+ const c=ctx,u=Math.PI*2,n=labels.length||12,step=u/n
+ c.clearRect(0,0,1440,1440);c.save();c.translate(720,720)
+ function circle(r,color,x=0,y=0){c.beginPath();c.arc(x,y,r,0,u);c.fillStyle=color;c.fill()}
+ circle(714,'#ffdd7c');circle(701,'#b64d1c');circle(690,'#ffad27');circle(643,'#fff1aa');circle(630,'#8e2638')
+ for(let i=0;i<48;i++){c.rotate(u/48);c.shadowColor='#fff';c.shadowBlur=16;circle(14,'#fffbdc',666);c.shadowBlur=0}
+ c.rotate(-Math.PI/2-target*step)
+ for(let i=0;i<n;i++){
+ let k=i%6
+ c.beginPath();c.moveTo(0,0);c.arc(0,0,622,-step/2,step/2);c.closePath();c.fillStyle=colors[k];c.fill();c.strokeStyle='#fff2d2';c.lineWidth=5;c.stroke()
+ c.fillStyle=k===1?'#542747':'white';c.font='700 49px Arial,Thai';c.textAlign='center';c.textBaseline='middle'
+ c.fillText(labels[i]||'✦',389,2,385);c.rotate(step)
+ }
+ c.restore()
+}
+function notify(msg){if(modal.open){let e=$('.err');if(!e){e=document.createElement('p');e.className='err';article.append(e)}e.textContent=msg;e.scrollIntoView({block:'nearest'});return}
+ clearTimeout(timer);$('#toast').hidden=false;$('#toast').textContent=msg;timer=setTimeout(()=>$('#toast').hidden=true,4500)}
+function show(html){article.innerHTML=html;modal.showModal();modal.scrollTop=0}
+$('#close').onclick=()=>modal.close()
+const guard=f=>async e=>{const btn=e?.currentTarget;if(btn)btn.disabled=true;try{await f(e)}catch(err){notify(err.message)}finally{if(btn)btn.disabled=false}}
+const bind=(s,f)=>$(s).onclick=guard(f)
+const sample='มะลิ ภูมิ ใบเฟิร์น ต้นกล้า ข้าวปั้น นับดาว แม็ก แก้ม ออมสิน ตะวัน แพรวา นาวา ฟ้าใส ชมพู โชคดี ปลายฝน ต้นน้ำ พิมพ์ แบงค์ เมฆ พลอย กานต์ บัว รุ้ง'.split(' ')
+const random=a=>a[Math.floor(Math.random()*a.length)]
+function local(op,p){
+ const data=JSON.parse(localStorage.luckyDemo||'null')||{rows:sample.map((name,i)=>({id:i+1,name,team:'ทีม '+(i%4+1),pin:'1234'})),seconds:6,opened:true,prizes:[1,2,3,4,5,6,7,8],messages:['วืดไปนิดเดียว! รับเสียงปรบมือแทนนะ 😆','โชคเข้าข้าง… คนถัดไปจ้า!']}
+ let rows=data.rows,available=data.prizes.filter(x=>!rows.some(r=>r.prize===x)),save=()=>localStorage.luckyDemo=JSON.stringify(data)
+ if(op==='info')return {...data,total:rows.length,leftCount:available.length}
+ if(op==='find')return rows.filter(r=>r.name.includes(p.q)).slice(0,12)
+ if(op==='host'){let r=random(rows.filter(t=>!t.hosted));if(!r)throw Error('ครบทุกคนแล้ว');r.hosted=new Date();save();return r}
+ if(op==='play'){let r=rows.find(x=>x.id===p.id&&x.pin===p.pin);if(!r)throw Error('รหัสไม่ตรงกับรายชื่อ')
+ if(!r.played){if(!data.opened)throw Error('ยังไม่เปิดให้หมุน');if(Math.random()*rows.filter(x=>!x.played).length<available.length)r.prize=random(available);else r.msg=random(data.messages);r.played=new Date();save()}return r}
+ if(op==='import')data.rows=p.rows.map((x,i)=>({...x,id:i+1,pin:'1234'}))
+ if(op==='save')Object.assign(data,p)
+ save();return data
+}
+async function api(op,p={}){
+ if(demo)return local(op,p)
+ const login=op==='login',admin=['dashboard','host','import','save'].includes(op)
+ const res=await fetch(url+(login?'/auth/v1/token?grant_type=password':'/rest/v1/rpc/lucky_draw'),{method:'POST',headers:{apikey:key,'Content-Type':'application/json',...(admin&&token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify(login?p:{op,p}),signal:AbortSignal.timeout(20000)})
+ const data=await res.json()
+ if(!res.ok){if(res.status===401&&admin){token='';throw Error('กรุณาเข้าสู่ระบบอีกครั้งที่เมนูพิธีกร')}throw Error(data.msg||data.message||'เชื่อมต่อไม่ได้')}
+ return data
+}
+const left=()=>state.rows.filter(r=>!r.hosted)
+const shorten=s=>s.length>15?s.slice(0,14)+'…':s
+const label=r=>personal?(r.prize?'# '+r.prize:'ลองใหม่ปีหน้า'):shorten(r.name.split(' ')[0])
+function labels(){
+ let a=personal?state.prizes.map(prize=>({prize})):left()
+ if(personal&&state.total>state.prizes.length){a=a.slice(0,10);a.splice(1,0,{});if(a.length>5)a.splice(5,0,{})}
+ return a.slice(0,12).map(label)
+}
+function render(){
+ document.body.classList.toggle('personal',personal)
+ $('#demo').hidden=!demo;$('#host').className=personal?'':'active';$('#self').className=personal?'active':''
+ $('#title').innerHTML=personal?'หมุน<span>ลุ้นรางวัล</span>':'วงล้อ<span>ลุ้นโชค</span>'
+ $('#duration span').textContent='เวลาหมุน '+state.seconds+' วินาที'
+ const stats=personal?[['ผู้เข้าร่วม',state.total],['รางวัลทั้งหมด',state.prizes.length],['รางวัลคงเหลือ',state.leftCount]]:[['ทั้งหมด',state.rows.length],['ยังมีสิทธิ์',left().length],['สุ่มแล้ว',state.rows.length-left().length]]
+ $('#stats').innerHTML=stats.map(([k,v])=>'<div>'+k+'<b>'+v+'</b></div>').join('')
+ wheel(labels())
+ $('#spin').disabled=personal?!picked:!left().length
+ $('#spin b').textContent=personal&&!state.opened?'ตรวจผลเดิม':'หมุนวงล้อ'
+ panel.innerHTML='<div class="row"><h2>'+(personal?'ค้นหาชื่อของคุณ':'ทะเบียนรายชื่อ')+'</h2><button id="reload" class="ghost" title="โหลดข้อมูลใหม่">'+ic('refresh-cw')+'</button></div>'
+ +(personal?'<p>'+(state.opened?'เลือกชื่อและกรอกรหัสเพื่อหมุนคนละ 1 ครั้ง':'ปิดการหมุนอยู่ • ตรวจผลเดิมได้')+(demo?' • ลองค้นหา มะลิ รหัส 1234':'')+'</p>':'<div class="tabs"><button id="remain">'+ic('users')+' รอสุ่ม</button><button id="past">'+ic('trophy')+' สุ่มแล้ว</button></div>')
+ +'<div class="search"><i>'+ic('search')+'</i><input id="q" autocomplete="off" placeholder="ค้นหาชื่อ'+(personal?' อย่างน้อย 2 ตัวอักษร':'หรือหน่วยงาน')+'"></div><div id="list"></div>'
+ bind('#reload',()=>load(personal))
+ if(!personal&&state.rows.length>12)panel.insertAdjacentHTML('beforeend','<small class="muted">วงล้อแสดงตัวอย่าง 12 ชื่อ • สุ่มจากทุกคนที่ยังมีสิทธิ์</small>')
+ if(!personal){$('#remain').onclick=()=>{tab=0;list()};$('#past').onclick=()=>{tab=1;list()}}
+ $('#q').oninput=()=>{picked=null;sequence++;if(personal){$('#spin').disabled=true;clearTimeout(window.delay);window.delay=setTimeout(()=>guard(list)(),300)}else list()}
+ list()
+}
+async function list(){
+ let q=$('#q').value.trim().toLowerCase(),id=++sequence,l=$('#list'),rows
+ if(personal){
+ l.style.height='auto';l.style.maxHeight='300px'
+ if(q.length<2){l.innerHTML='';return}
+ rows=await api('find',{q});if(sequence!==id)return
+ }else{
+ $('#remain').className=tab?'':'selected';$('#past').className=tab?'selected':''
+ rows=(tab?state.rows.filter(r=>r.hosted).sort((a,b)=>new Date(b.hosted)-new Date(a.hosted)):left()).filter(r=>(r.name+' '+r.team).toLowerCase().includes(q))
+ }
+ l.innerHTML=rows.map(r=>'<'+(personal?'button':'div')+' class="person"><span class="avatar">'+esc(r.name[0])+'</span><div>'+esc(r.name)+'<small>#'+String(r.id).padStart(3,'0')+' · '+esc(r.team||'ผู้เข้าร่วม')+'</small></div>'+(personal?ic('chevron-right'):tab?ic('trophy'):'<span class="dot"></span>')+'</'+(personal?'button':'div')+'>').join('')||'<p>ไม่พบรายชื่อ</p>'
+ if(personal)Array.from(l.children).forEach((b,i)=>{if(rows[i])b.onclick=()=>{picked=rows[i];l.innerHTML='<label>รหัสส่วนตัวของ '+esc(picked.name)+' (#'+picked.id+')<input type="password" autocomplete="off" id="pin" placeholder="รหัสจากผู้จัดงาน"></label>';$('#pin').focus();$('#pin').onkeydown=e=>{if(e.key==='Enter')$('#spin').click()};$('#spin').disabled=false}})
+}
+async function load(mode){
+ if(busy)return
+ clearTimeout(window.delay)
+ const id=++sequence, data=await api(mode?'info':'dashboard')
+ if(id!==sequence||busy)return
+ state=data;personal=mode;picked=null;render()
+}
+function login(settings){
+ show('<h2>เข้าสู่ระบบผู้จัดงาน</h2><form><label>อีเมล<input type="email" required id="email"></label><label>รหัสผ่าน<input type="password" required id="pw"></label><button class="primary wide">เข้าสู่ระบบ</button></form>')
+ $('form').onsubmit=async e=>{e.preventDefault();try{token=(await api('login',{email:$('#email').value.trim(),password:$('#pw').value})).access_token;await load(false);modal.close();if(settings)manage()}catch(e){token='';notify(e.message)}}
+}
+async function admin(settings=false){
+ if(busy)return
+ if(!demo&&!token)return login(settings)
+ await load(false);if(settings&&!personal)manage()
+}
+bind('#host',()=>admin());bind('#settings',()=>admin(true));bind('#self',()=>load(true))
+bind('#duration',()=>personal?notify('ผู้จัดงานตั้งเวลาหมุนได้ในเมนูตั้งค่า'):admin(true))
+bind('#full',()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen())
+$('#sound').innerHTML=ic('volume-2')
+$('#sound').onclick=()=>{$('#sound').innerHTML=ic((muted=!muted)?'volume-x':'volume-2')}
+function tone(freq,d=.055){if(muted||!audio)return;let o=audio.createOscillator(),g=audio.createGain();o.frequency.value=freq;g.gain.setValueAtTime(.065,audio.currentTime);g.gain.exponentialRampToValueAtTime(.001,audio.currentTime+d);o.connect(g).connect(audio.destination);o.start();o.stop(audio.currentTime+d)}
+$('#spin').onclick=async()=>{
+ if(busy)return
+ if(personal&&!$('#pin')?.value.trim())return notify('กรุณากรอกรหัสส่วนตัว')
+ if(personal&&innerWidth<851)$('section').scrollIntoView({behavior:'smooth'});busy=true;sequence++;$('header').inert=true;$('aside').inert=true;$('#spin').disabled=true
+ try{
+ if(window.AudioContext&&!muted){audio??=new AudioContext();audio.resume()}
+ let args=personal?{id:picked.id,pin:$('#pin').value.trim()}:{request:sessionStorage.pending||crypto.randomUUID()}
+ if(!personal)sessionStorage.pending=args.request
+ $('#spin b').textContent='กำลังสุ่ม…'
+ let res=await api(personal?'play':'host',args)
+ let arr=labels(),i=arr.indexOf(label(res));if(i<0){i=Math.floor(Math.random()*Math.max(arr.length,1));arr[i]=label(res)}
+ wheel(arr,i)
+ const duration=(res.seconds||state.seconds)*1000,turns=Math.ceil(duration/1200)+3
+ const anim=disc.animate([{transform:'rotate(0deg)'},{transform:'rotate('+turns*360+'deg)'}],{duration,easing:'cubic-bezier(.15,.48,.16,1)'})
+ const tick=setInterval(()=>{tone(670);$('#ticker').textContent=personal?'ลุ้นไปด้วยกัน…':shorten(random(left())?.name||res.name)},145)
+ await anim.finished;clearInterval(tick);await new Promise(done=>setTimeout(done,550));$('#ticker').textContent=''
+ if(!personal)sessionStorage.removeItem('pending')
+ let won=!personal||res.prize
+ show('<div class="result">'+ic(won?'trophy':'party-popper')+'<h3>'+(won?'ยินดีด้วย!':'เกือบได้แล้ว!')+'</h3><h2>'+esc(personal?(res.prize?'รางวัลหมายเลข '+res.prize:res.msg):res.name)+'</h2><p>#'+res.id+' · '+esc(personal?res.name:res.team||'ผู้โชคดี')+'</p><button class="primary wide" id="done">ตกลง</button></div>')
+ $('#done').onclick=()=>modal.close()
+ ;(won?[523,659,784,1047]:[440,330,220]).forEach((f,j)=>setTimeout(()=>tone(f,.38),145*j))
+ busy=false;$('#spin').disabled=true;await load(personal)
+ }catch(e){notify(e.message);$('#spin b').textContent='ลองอีกครั้ง';$('#spin').disabled=false}
+ finally{busy=false;$('header').inert=false;$('aside').inert=false}
+}
+async function excel(type){
+ let book=new ExcelJS.Workbook(),sheet=book.addWorksheet('Lucky Spin')
+ const template=type==='template',pins=type==='pins'
+ sheet.addRow(template?['ชื่อ-นามสกุล','หน่วยงาน']:['เลขทะเบียน','ชื่อ-นามสกุล','หน่วยงาน',...(pins?['รหัสส่วนตัว']:['พิธีกรสุ่มเมื่อ','หมุนเองเมื่อ','หมายเลขรางวัล','ข้อความ'])])
+ const time=v=>v?new Date(v).toLocaleString('th-TH',{timeZone:'Asia/Bangkok'}):''
+ if(template)sheet.addRow(['สมใจ ตัวอย่าง','ฝ่ายบริการ'])
+ else state.rows.forEach(r=>sheet.addRow([r.id,r.name,r.team,...(pins?[r.pin]:[time(r.hosted),time(r.played),r.prize,r.msg])]))
+ sheet.columns.forEach(c=>c.width=30);sheet.getRow(1).eachCell(c=>{c.font={bold:true,color:{argb:'FFFFFFFF'}};c.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FF42267C'}}})
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([await book.xlsx.writeBuffer()]));a.download=type+'.xlsx';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000)
+}
+function manage(){
+ const locked=state.rows.some(r=>r.played),started=locked||state.rows.some(r=>r.hosted)
+ show('<h2>จัดการงานจับฉลาก</h2><p>'+(demo?'โหมดทดลอง • บันทึกเฉพาะเครื่องนี้ รหัส 1234':'ผู้จัดงาน')+' · '+state.rows.length+' / 600 คน</p>'+
+ '<div class="row"><button class="ghost" id="template">'+ic('download')+' ไฟล์ตัวอย่าง</button><button class="ghost" id="upload" '+(started||(!demo&&state.opened)?'disabled':'')+'>'+ic('upload')+' นำเข้า Excel</button></div><input type="file" hidden id="file" accept=".xlsx"><div id="preview"></div>'+
+ '<p>'+(started?'เริ่มจับฉลากแล้ว ล็อกทะเบียนไว้':!demo&&state.opened?'ปิดการหมุนและบันทึกก่อนนำเข้า':'ไฟล์ .xlsx ชีตแรก คอลัมน์ A ชื่อ-นามสกุล และ B หน่วยงาน (ถ้ามี) แถวแรกเป็นหัวตาราง')+'</p>'+
+ '<div class="row"><button id="pins" class="ghost">ดาวน์โหลดรหัส</button><button id="report" class="ghost">ส่งออกผล Excel</button></div><hr>'+
+ '<label>เวลาหมุนทั้งสองโหมด (1–60 วินาที)<input type="number" id="sec" min="1" max="60" value="'+state.seconds+'"></label>'+
+ '<label>จำนวนรางวัล • สร้างหมายเลข 1 ถึง N<div class="row"><input type="number" id="count" min="1" max="600" value="'+state.prizes.length+'"><button class="ghost" id="make">สร้าง</button></div></label>'+
+ '<label>หมายเลขรางวัลสำหรับหมุนเอง (คั่นด้วยจุลภาค)<textarea id="nums">'+state.prizes.join(', ')+'</textarea></label>'+
+ '<label>ข้อความแซวเมื่อไม่ได้รางวัล (สุ่มทีละบรรทัด)<textarea id="messages">'+esc(state.messages.join('\n'))+'</textarea></label>'+
+ '<label class="check"><input id="opened" type="checkbox" '+(state.opened?'checked':'')+'>เปิดให้ผู้ร่วมงานหมุนเอง</label><button class="primary wide" id="save">บันทึกการตั้งค่า</button><button id="logout" class="wide">'+(demo?'เริ่มทดลองใหม่':'ออกจากระบบ')+'</button>')
+ for(let t of ['pins','report','template'])bind('#'+t,()=>excel(t))
+ $('#count').onchange=()=>$('#make').click()
+ $('#make').disabled=$('#count').disabled=$('#nums').disabled=locked
+ $('#make').onclick=()=>{let n=+$('#count').value;if(Number.isInteger(n)&&n>0&&n<=600)$('#nums').value=Array.from({length:n},(_,i)=>i+1).join(', ');else notify('กำหนด 1–600 รางวัล')}
+ $('#nums').oninput=()=>$('#count').value=$('#nums').value.trim().split(/[,\s]+/).filter(Boolean).length
+ $('#upload').onclick=()=>$('#file').click()
+ $('#file').onchange=guard(async()=>{
+ let f=$('#file').files[0];if(!f)return
+ $('#preview').innerHTML='';if(f.size>5000000)throw Error('ไฟล์ต้องไม่เกิน 5 MB')
+ let book=new ExcelJS.Workbook();await book.xlsx.load(await f.arrayBuffer())
+ let rows=[],sheet=book.worksheets[0],names=new Set(),dup=0
+ if(!sheet.getCell('A1').text.includes('ชื่อ')&&!/name/i.test(sheet.getCell('A1').text))throw Error('กรุณาใส่หัวตาราง ชื่อ-นามสกุล ใน A1')
+ sheet.eachRow((r,i)=>{if(i===1)return;let name=r.getCell(1).text.trim(),team=r.getCell(2).text.trim()
+ if(!name&&!team)return
+ if(!name||name.length>100||team.length>80)throw Error('ตรวจข้อมูลแถว '+i)
+ if(names.has(name))dup++;names.add(name);rows.push({name,team})})
+ if(!rows.length||rows.length>600)throw Error('ต้องมี 1–600 คน')
+ $('#preview').innerHTML='<p class="gold">พบ '+rows.length+' คน • ชื่อซ้ำ '+dup+' รายการ (เก็บแยกตามเลขทะเบียน)</p><div style="max-height:120px;overflow:auto">'+rows.map((r,i)=>'<div>'+ (i+1)+' '+esc(r.name)+' '+esc(r.team)+'</div>').join('')+'</div><button id="apply" class="primary wide">ยืนยันแทนที่ทะเบียนและออกรหัสใหม่</button>'
+ bind('#apply',async()=>{state=await api('import',{rows});render();manage();notify('นำเข้าแล้ว ดาวน์โหลดรหัสใหม่เพื่อแจกเป็นรายคน')})
+ })
+ bind('#save',async()=>{
+ let seconds=+$('#sec').value,prizes=$('#nums').value.trim().split(/[,\s]+/).filter(Boolean).map(Number),messages=$('#messages').value.split('\n').map(x=>x.trim()).filter(Boolean),opened=$('#opened').checked
+ if(!Number.isInteger(seconds)||seconds<1||seconds>60)throw Error('เวลา 1–60 วินาที')
+ if(!prizes.length||prizes.length>600||prizes.some(x=>!Number.isInteger(x)||x<1||x>999999)||new Set(prizes).size!==prizes.length)throw Error('ใช้เลข 1–999999 ไม่ซ้ำกัน สูงสุด 600 รางวัล')
+ if(opened&&prizes.length>state.rows.length)throw Error('จำนวนรางวัลมากกว่าจำนวนคน')
+ if(!messages.length||messages.length>50||messages.some(x=>x.length>200))throw Error('ใส่ข้อความ 1–50 บรรทัด บรรทัดละไม่เกิน 200 ตัวอักษร')
+ state=await api('save',{seconds,prizes,messages,opened});render();modal.close();notify('บันทึกแล้ว')})
+ $('#logout').onclick=()=>{if(demo){if(confirm('ล้างข้อมูลทดลองทั้งหมดในเครื่องนี้?')){localStorage.removeItem('luckyDemo');location.reload()}}else{token='';location.reload()}}
+}
+document.fonts.load('700 49px Thai','ไทย').then(()=>{if(state.prizes&&!busy)wheel(labels())})
+load(personal).catch(e=>notify(e.message))

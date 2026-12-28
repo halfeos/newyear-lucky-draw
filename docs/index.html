@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#101033"><title>Lucky Spin • จับฉลากปีใหม่</title><link rel="stylesheet" href="style.css"></head>
+<body>
+<div id="sky"></div>
+<header><div class="bar">
+<strong><i data-i="gift"></i>Lucky <em>Spin</em></strong>
+<nav><button id="host"><i data-i="users"></i>พิธีกร</button><button id="self"><i data-i="ticket"></i>หมุนด้วยตัวเอง</button></nav>
+<div class="tools"><small id="demo" hidden>ทดลอง</small><button id="sound" title="เปิดหรือปิดเสียง"></button><button id="full" title="เต็มจอ"><i data-i="maximize"></i></button><button id="settings" title="จัดการระบบ"><i data-i="settings"></i></button></div>
+</div></header>
+<main>
+<section>
+<div class="eyebrow">✦ &nbsp; NEW YEAR LUCKY DRAW &nbsp; ✦</div>
+<h1 id="title">วงล้อ<span>ลุ้นโชค</span></h1>
+<div class="wheel">
+<div class="foot"></div><canvas width="1440" height="1440" id="disc"></canvas>
+<div class="pin"></div><div class="hub"><i data-i="gift"></i></div>
+</div>
+<div id="ticker" aria-live="polite"></div>
+<button class="spin" id="spin" disabled><i data-i="circle-play"></i><b>หมุนวงล้อ</b></button>
+<button id="duration"><i data-i="timer"></i><span>เวลาหมุน 6 วินาที</span></button>
+</section>
+<aside>
+<div id="stats"></div>
+<div class="card" id="panel"></div>
+</aside>
+</main>
+<dialog id="modal"><button id="close" aria-label="ปิด"><i data-i="x"></i></button><article></article></dialog>
+<div id="toast" role="status" hidden></div>
+<script src="config.js"></script><script src="icons.js"></script><script src="exceljs.min.js"></script><script src="app.js"></script>
+</body></html>
