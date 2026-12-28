@@ -44,7 +44,7 @@ begin
  elsif op='import' then
    if exists(select from lucky.people where hosted is not null or played is not null) or s.opened then raise exception 'ปิดรับการเปลี่ยนทะเบียนแล้ว'; end if;
    if coalesce(jsonb_array_length(p->'rows'),0) not between 1 and 600 then raise exception 'ต้องมี 1–600 คน'; end if;
-   delete from lucky.people;
+   delete from lucky.people where hosted is null and played is null;
    insert into lucky.people(name,team) select trim(x->>'name'),coalesce(x->>'team','') from jsonb_array_elements(p->'rows')x;
  elsif op='save' then
    a:=array(select jsonb_array_elements_text(p->'prizes')::int);
